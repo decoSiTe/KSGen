@@ -2484,6 +2484,58 @@
       box-shadow: 0 12px 28px -20px rgba(247, 147, 26, 0.90);
     }
 
+    /* Pending-request hover notes: visual only, no changes to request actions. */
+    .pending-notes-hover {
+      position: fixed;
+      z-index: 1000000;
+      top: -9999px;
+      left: -9999px;
+      width: min(250px, calc(100vw - 20px));
+      max-height: min(260px, calc(100vh - 20px));
+      padding: 9px 10px;
+      overflow: hidden;
+      border: 1px solid rgba(255,255,255,.25);
+      border-radius: 8px;
+      background: rgba(28,30,34,.98);
+      color: #fff;
+      box-shadow: 0 12px 30px rgba(0,0,0,.45);
+      font-family: var(--font-body);
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition: opacity .13s ease;
+    }
+
+    .pending-notes-hover.visible { opacity: 1; visibility: visible; }
+
+    .pending-notes-hover-header {
+      display: flex;
+      align-items: baseline;
+      gap: 9px;
+      margin-bottom: 5px;
+      font-size: 9px;
+      font-weight: 800;
+      line-height: 1.25;
+    }
+
+    .pending-notes-hover-branch {
+      font-size: 9px;
+      line-height: 1.3;
+      overflow-wrap: anywhere;
+    }
+
+    .pending-notes-hover-content {
+      max-height: 208px;
+      overflow: hidden;
+      font-size: 10px;
+      font-weight: 500;
+      line-height: 1.45;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+
+    @media print { .pending-notes-hover { display: none !important; } }
+
     .pending-branch {
       display: block;
       overflow: hidden;
@@ -5317,6 +5369,9 @@
 
       if (!wrap || !bell) return;
 
+      const pendingList = document.getElementById('notificationList');
+      if (pendingList) pendingList.addEventListener('scroll', hidePendingNotesHover, { passive: true });
+
       bell.addEventListener('click', event => {
         event.stopPropagation();
         const dropdown = document.getElementById('notificationDropdown');
@@ -5366,6 +5421,7 @@
 
       dropdown.classList.toggle('open', Boolean(open));
       bell.setAttribute('aria-expanded', open ? 'true' : 'false');
+      if (!open) hidePendingNotesHover();
     }
 
     function setSpecialNoteDropdownOpen(open) {
@@ -5520,9 +5576,50 @@
     }
 
 
+    // Small hover-only notes preview for the Pending Requests bell.
+    // The existing getPendingRequests response already contains each request's notes.
+    function hidePendingNotesHover() {
+      const tooltip = document.getElementById('pendingNotesHover');
+      if (tooltip) tooltip.classList.remove('visible');
+    }
+
+    function showPendingNotesHover(card, request) {
+      const note = String(request && request.notes || '').trim();
+      if (!note || !card) return;
+
+      let tooltip = document.getElementById('pendingNotesHover');
+      if (!tooltip) {
+        tooltip = document.createElement('div');
+        tooltip.id = 'pendingNotesHover';
+        tooltip.className = 'pending-notes-hover';
+        tooltip.setAttribute('role', 'tooltip');
+        tooltip.innerHTML = '<div class="pending-notes-hover-header"><span>NOTES</span>' +
+          '<strong class="pending-notes-hover-branch"></strong></div>' +
+          '<div class="pending-notes-hover-content"></div>';
+        document.body.appendChild(tooltip);
+      }
+
+      // textContent prevents HTML in user-provided notes from becoming executable markup.
+      tooltip.querySelector('.pending-notes-hover-branch').textContent = String(request.branch || 'Unnamed Branch');
+      tooltip.querySelector('.pending-notes-hover-content').textContent = note;
+      tooltip.classList.add('visible');
+
+      const rect = card.getBoundingClientRect();
+      const size = tooltip.getBoundingClientRect();
+      const margin = 8;
+      const left = Math.max(margin, Math.min(rect.right - size.width, window.innerWidth - size.width - margin));
+      const topAbove = rect.top - size.height - 10;
+      const top = topAbove >= margin
+        ? topAbove
+        : Math.max(margin, Math.min(rect.bottom + 10, window.innerHeight - size.height - margin));
+      tooltip.style.left = Math.round(left) + 'px';
+      tooltip.style.top = Math.round(top) + 'px';
+    }
+
     function renderPendingNotifications(requests) {
       const list = document.getElementById('notificationList');
       if (!list) return;
+      hidePendingNotesHover();
 
       if (!requests.length) {
         list.innerHTML = `
@@ -5570,6 +5667,19 @@
             </span>
           </div>`;
       }).join('');
+
+      // Only requests that actually have notes get hover/focus previews.
+      // These listeners do not change the existing click or status handlers.
+      list.querySelectorAll('.pending-request-item').forEach((card, index) => {
+        const request = requests[index];
+        if (!String(request && request.notes || '').trim()) return;
+        card.addEventListener('mouseenter', () => showPendingNotesHover(card, request));
+        card.addEventListener('mouseleave', hidePendingNotesHover);
+        card.addEventListener('focusin', () => showPendingNotesHover(card, request));
+        card.addEventListener('focusout', event => {
+          if (!card.contains(event.relatedTarget)) hidePendingNotesHover();
+        });
+      });
     }
 
 
